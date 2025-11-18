@@ -54,7 +54,7 @@ def load_thresholds(model_dir: str) -> np.ndarray:
     ฟังก์ชันนี้จะคืน np.array(thresholds) ตามลำดับ LABELS เสมอ
     """
     thr_path = os.path.join(model_dir, "thresholds_per_label.json")
-    print(f"📥 Loading thresholds from: {thr_path}")
+    #print(f"📥 Loading thresholds from: {thr_path}")
 
     with open(thr_path, "r", encoding="utf-8") as f:
         cfg = json.load(f)
@@ -81,7 +81,7 @@ def load_thresholds(model_dir: str) -> np.ndarray:
         raise ValueError("thresholds_per_label.json มีโครงสร้างไม่ถูกต้อง")
 
     thrs = np.array([thr_dict[lab] for lab in LABELS], dtype=float)
-    print("🔧 Per-label thresholds:", thr_dict)
+    #print("🔧 Per-label thresholds:", thr_dict)
     return thrs
 
 
@@ -131,7 +131,6 @@ def main():
     thrs = load_thresholds(args.model_dir)
 
     # ----- โหลด CSV -----
-    print(f"📄 Loading CSV: {args.csv}")
     df = pd.read_csv(args.csv).fillna("")
     lower_cols = {c.lower(): c for c in df.columns}
 
@@ -142,18 +141,15 @@ def main():
     else:
         raise ValueError("CSV ต้องมีคอลัมน์ 'text' หรือ 'transcript'")
 
-    # ----- ทำความสะอาด text ด้วย clean_text จาก preprocessing.py -----
-    print("🧹 Cleaning text...")
+    # ----- ทำความสะอาด text -----
     df = df.copy()
     df["text"] = df[text_col].astype(str).apply(clean_text)
 
     # ----- สร้าง context -----
-    print(f"🧱 Building context (window={args.context_window})...")
     df = build_context(df, window=args.context_window)
     texts = df["text_ctx"].astype(str).tolist()
 
-    # ----- Tokenization -----
-    print("🤖 Running inference...")
+    # ----- Tokenization + Inference -----
     enc = tokenizer(
         texts,
         truncation=True,
@@ -172,8 +168,6 @@ def main():
 
     # ----- Sigmoid → prob -----
     probs = 1.0 / (1.0 + np.exp(-logits))
-
-    # broadcast thresholds ให้เท่ารูป logits (N, num_labels)
     preds = (probs >= thrs[None, :]).astype(int)
 
     # ----- เขียนผลกลับลง df -----
@@ -193,9 +187,16 @@ def main():
     flagged = df[df[LABELS].sum(axis=1) > 0]
     flagged.to_csv(args.flag_out, index=False)
 
-    print("✅ Saved full results to:", args.out)
-    print("✅ Saved flagged rows to:", args.flag_out)
-    print("🔢 Flagged segments:", len(flagged))
+    # ----- สรุปสั้น ๆ -----
+    '''
+    print("======================================")
+    print(f"📁 MODEL DIR     : {args.model_dir}")
+    print(f"📄 INPUT CSV     : {args.csv}")
+    print(f"📄 SCORES CSV    : {args.out}")
+    print(f"📄 FLAGGED CSV   : {args.flag_out}")
+    print(f"🔢 FLAGGED COUNT : {len(flagged)}")
+    print("======================================")
+    '''
 
 
 if __name__ == "__main__":

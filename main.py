@@ -4,10 +4,11 @@ import argparse
 import subprocess
 
 import pandas as pd
-
+from pathlib import Path
 from preprocessing import process_file
 from hybrid_detector import apply_hybrid_to_csv
 from rating_utils import rate_video
+
 
 
 def main():
@@ -36,6 +37,7 @@ def main():
     args = parser.parse_args()
 
     raw_input_path = args.input
+    raw_input = Path(args.input)
     model_dir = args.model_dir
     context_win = str(args.context_window)
 
@@ -56,23 +58,11 @@ def main():
     hybrid_csv  = os.path.join("outputs", f"{base_name}_with_scores_hybrid.csv")
     rating_txt  = os.path.join("outputs", f"{base_name}_Rating.txt")
 
-    print("======================================")
-    print(f"🎬 INPUT FILE     : {raw_input_path}")
-    print(f"📁 MODEL DIR      : {model_dir}")
-    print(f"📄 CLEAN CSV      : {clean_csv}")
-    print(f"📄 SCORES CSV     : {scores_csv}")
-    print(f"📄 FLAGGED CSV    : {flag_csv}")
-    print(f"📄 HYBRID CSV     : {hybrid_csv}")
-    print(f"📝 RATING OUTPUT  : {rating_txt}")
-    print("======================================\n")
-
     # ---------- STEP 0: Preprocessing ----------
-    print("🚀 STEP 0: Preprocessing (TXT/CSV → clean CSV)\n")
+    # STEP 0: Preprocessing (TXT/CSV → clean CSV)
     process_file(raw_input_path, clean_csv)
 
-    # ---------- STEP 1: Infer โมเดล ----------
-    print("\n🚀 STEP 1: รันโมเดลตรวจ Toxicity (infer.py)\n")
-
+    # STEP 1: Infer โมเดล (เรียก infer.py แบบไม่ต้องโชว์คำสั่งยาว ๆ)
     cmd = [
         "python",
         "model\\infer.py",
@@ -82,41 +72,27 @@ def main():
         "--flag_out", flag_csv,
         "--context_window", context_win,
     ]
-
-    print("📌 Command:")
-    print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
-    print()
-
     subprocess.run(cmd, check=True)
 
-    print("\n✅ เสร็จ infer_v2")
-    print(f"📄 Full scores: {scores_csv}")
-    print(f"🚩 Flagged segments: {flag_csv}")
-
-    # ---------- STEP 2: Hybrid ----------
-    print("\n🚀 STEP 2: ทำ Hybrid (ML + Lexicon)\n")
+    # STEP 2: Hybrid (ML + Lexicon)
     apply_hybrid_to_csv(scores_csv, hybrid_csv)
 
-    # ---------- STEP 3: Rating ----------
-    print("\n🚀 STEP 3: วิเคราะห์เรท 13+/15+/18+/20+\n")
-    #rating, info, debug = rate_video(hybrid_csv)
+    # STEP 3: Rating
     rating, reason, detailed_reason, debug = rate_video(hybrid_csv)
 
-    print("======================================")
+    # พิมพ์สรุป rating สั้น ๆ
+    '''
+    print("=========== HYBRID RATING RESULT ===========")
     print(f"⭐ FINAL RATING: {rating}")
-    print(f"ℹ️ Reason: {debug.get('reason', '')}")
-    print(f"   r_prof = {debug.get('r_prof', 0.0):.4f}")
-    print(f"   r_sex  = {debug.get('r_sex', 0.0):.4f}")
-    print(f"   r_viol = {debug.get('r_viol', 0.0):.4f}")
-    print(f"   r_hate = {debug.get('r_hate', 0.0):.4f}")
-    print("======================================")
-
+    print(f"ℹ️ REASON      : {reason}")
+    print("===========================================\n")
+    '''
     # ---------- STEP 4: เขียนไฟล์สรุป Rating + Flagged segments ----------
+
     df_h = pd.read_csv(hybrid_csv)
 
     tag_cols = ["profanity_hybrid", "sexual_hybrid", "violence_hybrid", "hate_hybrid"]
     existing_tag_cols = [c for c in tag_cols if c in df_h.columns]
-    
 
     if existing_tag_cols:
         mask_flagged = (df_h[existing_tag_cols] > 0).any(axis=1)
@@ -125,26 +101,14 @@ def main():
         df_flagged = pd.DataFrame()
 
     with open(rating_txt, "w", encoding="utf-8") as f:
-        f.write(f"INPUT FILE: {raw_input_path}\n")
-        #f.write(f"MODEL: {model_dir}\n")
+        f.write(f"INPUT FILE: {raw_input.stem}\n")
         f.write(f"OVERALL RATING: {rating}\n")
         f.write(f"REASON: {reason}\n\n")
 
         f.write("========== DETAILED REASON ==========\n")
         f.write(detailed_reason + "\n")
         f.write("=====================================\n\n")
-        '''
-        f.write(f"REASON: {info.get('reason', '')}\n")
-        f.write(f"r_prof: {info.get('r_prof', 0.0):.4f}\n")
-        f.write(f"r_sex:  {info.get('r_sex', 0.0):.4f}\n")
-        f.write(f"r_viol: {info.get('r_viol', 0.0):.4f}\n")
-        f.write(f"r_hate: {info.get('r_hate', 0.0):.4f}\n")
-        
-        f.write("\n\n=========== DEBUG INFORMATION ===========\n")
-        for k, v in debug.items():
-            f.write(f"{k}: {v}\n")
-        f.write("=========================================\n")
-        '''
+
         # แสดงประโยคที่ติดแท็กต่าง ๆ
         if not df_flagged.empty:
             f.write("\n\n=========== FLAGGED SEGMENTS (BY TAG) ==========\n")
@@ -168,8 +132,18 @@ def main():
 
             f.write("=========================================\n")
 
-    print(f"\n💾 Rating saved to: {rating_txt}")
-    print("\n🎉 ALL DONE\n")
+    # สรุปท้ายอีกครั้งแบบกระชับ
+    print("======================================")
+    print(f"🎬 INPUT FILE     : {raw_input_path}")
+    print(f"⭐ FINAL RATING   : {rating}")
+    if not df_flagged.empty:
+        print(f"🔢 FLAGGED COUNT  : {len(df_flagged)}")
+    print(f"📄 CLEAN CSV      : {clean_csv}")
+    print(f"📄 SCORES CSV     : {scores_csv}")
+    print(f"📄 FLAGGED CSV    : {flag_csv}")
+    print(f"📄 HYBRID CSV     : {hybrid_csv}")
+    print(f"📝 RATING OUTPUT  : {rating_txt}")
+    print("======================================\n")
 
 
 if __name__ == "__main__":

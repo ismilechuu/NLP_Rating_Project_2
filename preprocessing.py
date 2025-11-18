@@ -312,7 +312,7 @@ def process_file(input_path: str, output_path: str):
         else:
             df = pd.DataFrame(rows, columns=["start_time", "end_time", "text"])
         df.to_csv(output_path, index=False, encoding="utf-8-sig")
-        print(f"✅ TXT → CSV พร้อม clean text แล้ว: {output_path}")
+        print(f"✅ clean text แล้ว: {output_path}")
 
     else:
         # assume เป็น CSV: อ่านแล้ว clean เฉพาะ column text
